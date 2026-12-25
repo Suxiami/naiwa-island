@@ -29,29 +29,30 @@ enum PetSkins {
     }
 }
 
-/// 奶娃皮肤图（黑底方图），填满给定 frame 并裁切。解码失败时用矢量兜底。
+/// 奶娃皮肤图（黑底方图），aspectFill 填满给定 frame 并裁切，不留窄条。
+/// poseFrame 0/1 两帧姿势（轻摇+呼吸缩放），岛上靠 update 过渡动画动起来。
 struct PetView: View {
     var skinID: Int
+    var poseFrame: Int = 0
     var body: some View {
-        GeometryReader { geo in
+        Group {
             #if canImport(UIKit)
             if let img = SkinImages.image(skinID: skinID) {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
             } else {
-                PetFallbackView()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .background(Color.black)
+                PetFallbackView().background(Color.black)
             }
             #else
-            PetFallbackView()
-                .frame(width: geo.size.width, height: geo.size.height)
-                .background(Color.black)
+            PetFallbackView().background(Color.black)
             #endif
         }
+        .rotationEffect(.degrees(poseFrame == 0 ? -3.5 : 3.5), anchor: .bottom)
+        .scaleEffect(poseFrame == 0 ? 1.0 : 1.07, anchor: .bottom)
+        .offset(y: poseFrame == 0 ? 0 : -1.5)
+        .animation(.spring(response: 0.55, dampingFraction: 0.55), value: poseFrame)
+        .animation(.spring(response: 0.5, dampingFraction: 0.7), value: skinID)
     }
 }
 
@@ -119,15 +120,19 @@ struct PetOrImageView: View {
     var skinID: Int
     var useCustomImage: Bool
     var imageVersion: Int = 0
+    var poseFrame: Int = 0
     var body: some View {
         if useCustomImage, let img = SharedStore.loadImage() {
             Image(uiImage: img)
                 .resizable()
                 .scaledToFill()
+                .rotationEffect(.degrees(poseFrame == 0 ? -3.5 : 3.5), anchor: .bottom)
+                .scaleEffect(poseFrame == 0 ? 1.0 : 1.07, anchor: .bottom)
+                .animation(.spring(response: 0.55, dampingFraction: 0.55), value: poseFrame)
                 .clipShape(Circle())
                 .id(imageVersion)
         } else {
-            PetView(skinID: skinID)
+            PetView(skinID: skinID, poseFrame: poseFrame)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }

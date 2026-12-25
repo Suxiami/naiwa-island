@@ -79,7 +79,8 @@ struct NaiwaLiveActivity: Widget {
             HStack(spacing: 14) {
                 PetOrImageView(skinID: context.state.skinID,
                                useCustomImage: context.state.useCustomImage,
-                               imageVersion: context.state.imageVersion)
+                               imageVersion: context.state.imageVersion,
+                               poseFrame: context.state.poseFrame)
                     .frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(context.state.petName.isEmpty ? "奶娃" : context.state.petName).font(.headline).foregroundStyle(.white)
@@ -87,6 +88,9 @@ struct NaiwaLiveActivity: Widget {
                         .font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                 }
                 Spacer()
+                Image(systemName: "heart.fill")
+                    .foregroundStyle(.pink)
+                    .symbolEffect(.bounce, value: context.state.poseFrame)
                 VStack(alignment: .trailing, spacing: 3) {
                     ModeRightView(state: context.state, compact: false)
                     Text(context.state.mode).font(.caption).foregroundStyle(.white.opacity(0.6))
@@ -100,7 +104,8 @@ struct NaiwaLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     PetOrImageView(skinID: context.state.skinID,
                                    useCustomImage: context.state.useCustomImage,
-                                   imageVersion: context.state.imageVersion)
+                                   imageVersion: context.state.imageVersion,
+                               poseFrame: context.state.poseFrame)
                         .frame(width: 52, height: 52)
                         .padding(.leading, 6)
                 }
@@ -119,24 +124,35 @@ struct NaiwaLiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "timer").foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Image(systemName: "heart.fill")
+                            .foregroundStyle(.pink)
+                            .symbolEffect(.bounce, value: context.state.poseFrame)
                         Text("已陪伴").font(.caption).foregroundStyle(.secondary)
                         Text(context.state.startedAt, style: .timer)
                             .font(.caption).monospacedDigit()
+                        ProgressView(timerInterval: context.state.startedAt...context.state.startedAt.addingTimeInterval(3600),
+                                     countsDown: false)
+                            .progressViewStyle(.linear)
+                            .tint(.orange)
+                            .frame(maxWidth: 90)
                     }
                 }
             } compactLeading: {
                 PetOrImageView(skinID: context.state.skinID,
                                useCustomImage: context.state.useCustomImage,
-                               imageVersion: context.state.imageVersion)
+                               imageVersion: context.state.imageVersion,
+                               poseFrame: context.state.poseFrame)
                     .frame(width: 26, height: 26)
+                    .id("compact-\(context.state.skinID)-\(context.state.poseFrame)")
+                    .transition(.scale(scale: 0.75).combined(with: .opacity))
             } compactTrailing: {
                 ModeRightView(state: context.state, compact: true)
             } minimal: {
                 PetOrImageView(skinID: context.state.skinID,
                                useCustomImage: context.state.useCustomImage,
-                               imageVersion: context.state.imageVersion)
+                               imageVersion: context.state.imageVersion,
+                               poseFrame: context.state.poseFrame)
                     .frame(width: 24, height: 24)
             }
             .keylineTint(Color.orange)

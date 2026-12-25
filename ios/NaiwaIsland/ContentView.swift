@@ -1,3 +1,4 @@
+import Network
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -21,6 +22,12 @@ struct ContentView: View {
     @State private var textColor = Color.white
     @State private var appeared = false
     @State private var breathe = false
+    @State private var poseFrame = 0
+    @State private var batteryLevel = ActivityManager.currentBattery()
+    @State private var batteryState: UIDevice.BatteryState = .unknown
+    @State private var onWiFi = true
+    private let poseTimer = Timer.publish(every: 2.4, on: .main, in: .common).autoconnect()
+    private let pathMonitor = NWPathMonitor()
     @Namespace private var selectionNS
     @FocusState private var editing: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -35,9 +42,11 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 20) {
+                    Text("小组件与灵动岛")
+                        .font(.largeTitle.bold())
+                        .foregroundStyle(Color.black)
                     segmented
                     if tab == .island {
                         islandTab
@@ -49,22 +58,32 @@ struct ContentView: View {
                         .padding(.top, 4)
                 }
                 .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
                 .opacity(appeared ? 1 : 0)
                 .offset(y: appeared ? 0 : 14)
             }
-            .background(Color(.systemBackground))
+            .background(Color(red: 0.975, green: 0.972, blue: 0.965))
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("小组件与灵动岛")
-            .navigationBarTitleDisplayMode(.large)
+            .preferredColorScheme(.light)
             .onAppear {
+                UIDevice.current.isBatteryMonitoringEnabled = true
+                refreshBattery()
+                pathMonitor.pathUpdateHandler = { path in
+                    DispatchQueue.main.async { onWiFi = path.usesInterfaceType(.wifi) }
+                }
+                pathMonitor.start(queue: DispatchQueue(label: "naiwa.path"))
                 manager.refreshState()
                 textColor = Color(hex: colorHex)
                 withAnimation(.spring(response: 0.65, dampingFraction: 0.82)) { appeared = true }
                 withAnimation(.easeInOut(duration: 1.7).repeatForever(autoreverses: true)) { breathe = true }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { manager.refreshState() }
+                if phase == .active {
+                    manager.refreshState()
+                    refreshBattery()
+                    if manager.isOnIsland { pushUpdate() }
+                }
             }
             .onTapGesture { editing = false }
             .onChange(of: photoItem) { _, item in
@@ -80,7 +99,26 @@ struct ContentView: View {
                 CameraPicker { img in applyCustomImage(img) }
                     .ignoresSafeArea()
             }
-        }
+            .onReceive(poseTimer) { _ in
+                // App 在前台且奶娃在岛上时，交替姿势帧推 update，岛上奶娃持续轻摇呼吸。
+                guard manager.isOnIsland, scenePhase == .active else { return }
+                poseFrame = poseFrame == 0 ? 1 : 0
+                refreshBattery()
+                pushUpdate()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryLevelDidChangeNotification)) { _ in
+                refreshBattery()
+                if manager.isOnIsland { pushUpdate() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryStateDidChangeNotification)) { _ in
+                refreshBattery()
+                if manager.isOnIsland { pushUpdate() }
+            }
+    }
+
+    private func refreshBattery() {
+        batteryLevel = ActivityManager.currentBattery()
+        batteryState = UIDevice.current.batteryState
     }
 
     // MARK: - 状态构建
@@ -113,7 +151,8 @@ struct ContentView: View {
             colorHex: colorHex,
             batteryLevel: ActivityManager.currentBattery(),
             useCustomImage: useCustomImage,
-            imageVersion: imageVersion
+            imageVersion: imageVersion,
+            poseFrame: poseFrame
         )
     }
 
@@ -199,7 +238,11 @@ struct ContentView: View {
 
     private var previewBar: some View {
         HStack(spacing: 10) {
-            Text("9:41").font(.subheadline.weight(.semibold)).foregroundStyle(.black.opacity(0.8))
+            TimelineView(.periodic(from: .now, by: 20)) { ctx in
+                Text(ctx.date, format: .dateTime.hour().minute())
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.black.opacity(0.8))
+                    .monospacedDigit()
+            }
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 previewPet
@@ -220,8 +263,14 @@ struct ContentView: View {
             .animation(.spring(response: 0.45, dampingFraction: 0.72), value: useCustomImage)
             Spacer(minLength: 0)
             HStack(spacing: 6) {
-                Image(systemName: "wifi")
-                Image(systemName: "battery.100percent")
+                Image(systemName: onWiFi ? "wifi" : "antenna.radiowaves.left.and.right")
+                if batteryState == .charging || batteryState == .full {
+                    Image(systemName: "bolt.fill").font(.caption2)
+                }
+                Image(systemName: previewBatteryIcon)
+                if batteryLevel >= 0 {
+                    Text("\(batteryLevel)").font(.caption.weight(.semibold)).monospacedDigit()
+                }
             }
             .font(.subheadline)
             .foregroundStyle(.black.opacity(0.8))
@@ -229,6 +278,16 @@ struct ContentView: View {
         .padding(.horizontal, 18)
         .frame(height: 84)
         .background(Color(red: 0.97, green: 0.94, blue: 0.88), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+
+    private var previewBatteryIcon: String {
+        switch batteryLevel {
+        case 88...100: return "battery.100percent"
+        case 63...87: return "battery.75percent"
+        case 38...62: return "battery.50percent"
+        case 13...37: return "battery.25percent"
+        default: return "battery.0percent"
+        }
     }
 
     @ViewBuilder
@@ -242,7 +301,7 @@ struct ContentView: View {
                 .id("custom-\(imageVersion)")
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
         } else {
-            PetView(skinID: skinID)
+            PetView(skinID: skinID, poseFrame: poseFrame)
                 .id("skin-\(skinID)")
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
         }
@@ -272,12 +331,9 @@ struct ContentView: View {
         } label: {
             VStack(spacing: 6) {
                 ZStack(alignment: .topTrailing) {
-                    PetView(skinID: skin.id)
-                        .aspectRatio(1, contentMode: .fit)
-                        .background(Color.black)
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    Color.black
+                    PetView(skinID: skin.id, poseFrame: selected ? poseFrame : (breathe ? 1 : 0))
                         .offset(y: breathe ? -2.5 : 2.5)
-                        .rotationEffect(.degrees(breathe ? -1.1 : 1.1))
                         .animation(.easeInOut(duration: 1.9).repeatForever(autoreverses: true)
                             .delay(Double(index % 5) * 0.22), value: breathe)
                     if selected {
@@ -288,6 +344,8 @@ struct ContentView: View {
                             .transition(.scale.combined(with: .opacity))
                     }
                 }
+                .aspectRatio(1, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay {
                     if selected {
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -314,6 +372,12 @@ struct ContentView: View {
                     await manager.stop()
                 } else {
                     await manager.start(state: makeState())
+                    // 上岛后连摇几下，让岛上奶娃明显动起来。
+                    for _ in 0..<5 {
+                        try? await Task.sleep(nanoseconds: 650_000_000)
+                        poseFrame = poseFrame == 0 ? 1 : 0
+                        pushUpdate()
+                    }
                 }
             }
         } label: {
@@ -343,7 +407,7 @@ struct ContentView: View {
             } else {
                 Text(manager.statusText == "还没上岛" ? "奶娃还没上岛，点上面的按钮让它登岛。" : manager.statusText)
             }
-            Text("系统限制灵动岛后台最多保持 8-12 小时，消失后请进入奶娃 App 开启。电量和日期在上岛/同步时更新一次，不会后台实时刷新。")
+            Text("系统限制灵动岛后台最多保持 8-12 小时，消失后请进入奶娃 App 开启。电量在 App 打开和电量变化时同步到岛上。")
                 .foregroundStyle(.secondary)
         }
         .font(.footnote)
