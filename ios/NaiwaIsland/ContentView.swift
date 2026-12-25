@@ -18,6 +18,9 @@ struct ContentView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var showCamera = false
     @State private var textColor = Color.white
+    @State private var appeared = false
+    @State private var bob = false
+    @Namespace private var selectionNS
     @FocusState private var editing: Bool
 
     private var mode: IslandMode { IslandMode(rawValue: modeRaw) ?? .companion }
@@ -30,7 +33,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 22) {
                     previewCard
                     modePicker
                     modeOptions
@@ -43,12 +46,20 @@ struct ContentView: View {
                     Text(versionText).font(.footnote).foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .opacity(appeared ? 1 : 0)
+                .offset(y: appeared ? 0 : 14)
             }
+            .background(Color(.systemGroupedBackground))
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("奶娃登岛啦！")
+            .navigationBarTitleDisplayMode(.large)
             .onAppear {
                 manager.refreshState()
                 textColor = Color(hex: colorHex)
+                withAnimation(.spring(response: 0.65, dampingFraction: 0.82)) { appeared = true }
+                withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { bob = true }
             }
             .onTapGesture { editing = false }
             .onChange(of: photoItem) { _, item in
@@ -136,20 +147,27 @@ struct ContentView: View {
             Text("开启后，奶娃会从灵动岛里探出头来陪着你。")
                 .font(.subheadline).foregroundStyle(.secondary)
             ZStack {
-                RoundedRectangle(cornerRadius: 28).fill(Color(red: 0.98, green: 0.93, blue: 0.80))
+                RoundedRectangle(cornerRadius: 28).fill(Color(red: 0.97, green: 0.94, blue: 0.88))
                 HStack {
                     Text("9:41").font(.headline).foregroundStyle(.black.opacity(0.75))
                     Spacer()
                     HStack(spacing: 8) {
                         PetOrImageView(skinID: skinID, useCustomImage: useCustomImage, imageVersion: imageVersion)
                             .frame(width: 34, height: 34)
+                            .offset(y: bob ? -2.5 : 2.5)
+                            .scaleEffect(manager.isOnIsland ? 1.08 : 1.0)
+                            .id("\(skinID)-\(useCustomImage)-\(imageVersion)")
+                            .transition(.scale(scale: 0.6).combined(with: .opacity))
                         Spacer()
                         Text(previewRightText)
                             .font(.caption).foregroundStyle(Color(hex: colorHex)).lineLimit(1)
                     }
                     .padding(.horizontal, 12)
-                    .frame(width: 230, height: 44)
+                    .frame(width: manager.isOnIsland ? 248 : 230, height: 44)
                     .background(Color.black, in: Capsule())
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                    .animation(.spring(response: 0.5, dampingFraction: 0.72), value: manager.isOnIsland)
+                    .animation(.spring(response: 0.45, dampingFraction: 0.75), value: skinID)
                     Spacer()
                     Image(systemName: "wifi").foregroundStyle(.black.opacity(0.75))
                 }
@@ -170,7 +188,8 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.primary.opacity(0.05), lineWidth: 1))
     }
 
     private var previewRightText: String {
@@ -190,11 +209,11 @@ struct ContentView: View {
 
     private var modePicker: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("岛上显示什么").font(.headline)
+            Text("岛上显示什么").font(.headline).tracking(0.2)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 10)], spacing: 10) {
                 ForEach(IslandMode.allCases) { m in
                     Button {
-                        modeRaw = m.rawValue
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) { modeRaw = m.rawValue }
                         pushUpdate()
                     } label: {
                         VStack(spacing: 5) {
@@ -203,11 +222,17 @@ struct ContentView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(mode == m ? Color.orange.opacity(0.18) : Color(.secondarySystemBackground),
-                                    in: RoundedRectangle(cornerRadius: 14))
-                        .foregroundStyle(mode == m ? Color.orange : Color.primary)
-                        .overlay(RoundedRectangle(cornerRadius: 14)
-                            .stroke(mode == m ? Color.orange : Color.clear, lineWidth: 2))
+                        .background {
+                            if mode == m {
+                                RoundedRectangle(cornerRadius: 14)
+                                    .fill(Color.primary)
+                                    .matchedGeometryEffect(id: "modeSelection", in: selectionNS)
+                            } else {
+                                RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemGroupedBackground))
+                            }
+                        }
+                        .foregroundStyle(mode == m ? Color(.systemBackground) : Color.primary)
+                        .scaleEffect(mode == m ? 1.03 : 1.0)
                     }
                     .buttonStyle(.plain)
                 }
@@ -227,7 +252,8 @@ struct ContentView: View {
                     .onChange(of: countdownTarget) { _, _ in pushUpdate() }
             }
             .padding(16)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.primary.opacity(0.05), lineWidth: 1))
         case .pomodoro:
             HStack {
                 Text("专注时长")
@@ -238,7 +264,8 @@ struct ContentView: View {
                 .onChange(of: pomodoroMinutes) { _, _ in pushUpdate() }
             }
             .padding(16)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.primary.opacity(0.05), lineWidth: 1))
         case .water:
             presetRow(["记得喝水 💧", "喝口水休息一下", "今日饮水打卡"])
         case .todo:
@@ -254,7 +281,7 @@ struct ContentView: View {
                 Button(p) { message = p; pushUpdate() }
                     .font(.caption)
                     .padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(Color(.secondarySystemBackground), in: Capsule())
+                    .background(Color(.secondarySystemGroupedBackground), in: Capsule())
                     .foregroundStyle(.primary)
             }
         }
@@ -262,12 +289,14 @@ struct ContentView: View {
 
     private var skinGrid: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("选择灵动岛皮肤").font(.headline)
+            Text("选择灵动岛皮肤").font(.headline).tracking(0.2)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 14)], spacing: 14) {
                 ForEach(PetSkins.all) { skin in
                     Button {
-                        skinID = skin.id
-                        useCustomImage = false
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.68)) {
+                            skinID = skin.id
+                            useCustomImage = false
+                        }
                         pushUpdate()
                     } label: {
                         VStack(spacing: 6) {
@@ -277,11 +306,23 @@ struct ContentView: View {
                                 PetView(skinID: skin.id).frame(width: 68, height: 68)
                                     .frame(width: 84, height: 84)
                                 if skinID == skin.id && !useCustomImage {
-                                    Circle().fill(Color.green).frame(width: 14, height: 14).padding(6)
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                        .background(Circle().fill(.white))
+                                        .padding(5)
+                                        .transition(.scale.combined(with: .opacity))
                                 }
                             }
-                            .overlay(RoundedRectangle(cornerRadius: 18)
-                                .stroke(skinID == skin.id && !useCustomImage ? Color.orange : Color.clear, lineWidth: 3))
+                            .overlay {
+                                if skinID == skin.id && !useCustomImage {
+                                    RoundedRectangle(cornerRadius: 18)
+                                        .stroke(Color.orange, lineWidth: 3)
+                                        .matchedGeometryEffect(id: "skinSelection", in: selectionNS)
+                                }
+                            }
+                            .scaleEffect(skinID == skin.id && !useCustomImage ? 1.05 : 1.0)
+                            .shadow(color: .black.opacity(skinID == skin.id && !useCustomImage ? 0.16 : 0.05),
+                                    radius: skinID == skin.id && !useCustomImage ? 10 : 4, y: 4)
                             Text(skin.name).font(.caption).foregroundStyle(.primary)
                         }
                     }
@@ -318,7 +359,8 @@ struct ContentView: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding(16)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.primary.opacity(0.05), lineWidth: 1))
     }
 
     private var customizeCard: some View {
@@ -356,7 +398,8 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.primary.opacity(0.05), lineWidth: 1))
     }
 
     private var actionButton: some View {
@@ -372,13 +415,18 @@ struct ContentView: View {
                 }
             }
         } label: {
-            Text(manager.isOnIsland ? "让奶娃下岛" : "奶娃登岛！")
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(manager.isOnIsland ? Color(.systemGray5) : Color.orange,
-                            in: RoundedRectangle(cornerRadius: 18))
-                .foregroundStyle(manager.isOnIsland ? Color.primary : Color.white)
+            HStack(spacing: 8) {
+                Image(systemName: manager.isOnIsland ? "moon.zzz.fill" : "arrow.up.circle.fill")
+                Text(manager.isOnIsland ? "让奶娃下岛" : "奶娃登岛！")
+                    .contentTransition(.opacity)
+            }
+            .font(.headline)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 17)
+            .background(manager.isOnIsland ? Color(.systemGray5) : Color.primary, in: Capsule())
+            .foregroundStyle(manager.isOnIsland ? Color.primary : Color(.systemBackground))
+            .shadow(color: .black.opacity(manager.isOnIsland ? 0.04 : 0.20), radius: 14, y: 6)
+            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: manager.isOnIsland)
         }
     }
 }
