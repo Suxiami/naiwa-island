@@ -82,8 +82,8 @@ struct NaiwaLiveActivity: Widget {
                                imageVersion: context.state.imageVersion)
                     .frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(context.state.petName).font(.headline).foregroundStyle(.white)
-                    Text(context.state.message)
+                    Text(context.state.petName.isEmpty ? "奶娃" : context.state.petName).font(.headline).foregroundStyle(.white)
+                    Text(context.state.message.isEmpty ? "陪你一会儿" : context.state.message)
                         .font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                 }
                 Spacer()
@@ -167,11 +167,13 @@ struct HomeProvider: TimelineProvider {
     }
     private func load() -> HomeEntry {
         let d = SharedStore.defaults
+        let name = (d.string(forKey: "petName") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let msg = (d.string(forKey: "message") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return HomeEntry(
             date: Date(),
             skinID: d.integer(forKey: "skinID"),
-            petName: d.string(forKey: "petName") ?? "奶娃",
-            message: d.string(forKey: "message") ?? "陪你一会儿",
+            petName: name.isEmpty ? "奶娃" : name,
+            message: msg.isEmpty ? "陪你一会儿" : msg,
             useCustomImage: d.bool(forKey: "useCustomImage")
         )
     }
@@ -184,6 +186,7 @@ struct HomeWidgetView: View {
         Group {
             if family == .accessoryCircular {
                 PetOrImageView(skinID: entry.skinID, useCustomImage: entry.useCustomImage)
+                    .clipShape(Circle())
             } else if family == .accessoryRectangular {
                 HStack(spacing: 8) {
                     PetOrImageView(skinID: entry.skinID, useCustomImage: entry.useCustomImage)

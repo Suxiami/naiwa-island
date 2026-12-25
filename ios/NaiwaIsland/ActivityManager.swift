@@ -7,6 +7,7 @@ final class ActivityManager: ObservableObject {
     @Published var isOnIsland = false
     @Published var statusText = "还没上岛"
     @Published var startedAt: Date?
+    @Published var isBusy = false
 
     private var activity: Activity<IslandAttributes>? {
         Activity<IslandAttributes>.activities.first
@@ -31,6 +32,9 @@ final class ActivityManager: ObservableObject {
     }
 
     func start(state: IslandAttributes.ContentState) async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             statusText = "实时活动被关了：去 设置 → 奶娃上岛 → 实时活动 打开"
             return
@@ -60,6 +64,9 @@ final class ActivityManager: ObservableObject {
     }
 
     func stop() async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
         for current in Activity<IslandAttributes>.activities {
             await current.end(nil, dismissalPolicy: .immediate)
         }

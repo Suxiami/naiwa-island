@@ -14,14 +14,18 @@ struct ContentView: View {
     @AppStorage("imageVersion") private var imageVersion = 0
     @AppStorage("pomodoroMinutes") private var pomodoroMinutes = 25
 
+    @State private var tab: Tab = .island
     @State private var countdownTarget = Date().addingTimeInterval(3600)
     @State private var photoItem: PhotosPickerItem?
     @State private var showCamera = false
     @State private var textColor = Color.white
     @State private var appeared = false
-    @State private var bob = false
+    @State private var breathe = false
     @Namespace private var selectionNS
     @FocusState private var editing: Bool
+    @Environment(\.scenePhase) private var scenePhase
+
+    enum Tab { case widget, island }
 
     private var mode: IslandMode { IslandMode(rawValue: modeRaw) ?? .companion }
     private var versionText: String {
@@ -33,33 +37,34 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 22) {
-                    previewCard
-                    modePicker
-                    modeOptions
-                    skinGrid
-                    imageCard
-                    customizeCard
-                    actionButton
-                    Text("奶娃已上岛！回到桌面或打开其他 App 就能看到它。系统限制灵动岛后台最多保持 8-12 小时，消失后请进入奶娃 App 重新开启。没有灵动岛的 iPhone 和 iPad 会显示在锁屏上。电量和日期在上岛/同步时更新一次，不会后台实时刷新。")
-                        .font(.footnote).foregroundStyle(.secondary)
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    segmented
+                    if tab == .island {
+                        islandTab
+                    } else {
+                        widgetTab
+                    }
                     Text(versionText).font(.footnote).foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.top, 4)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
                 .opacity(appeared ? 1 : 0)
                 .offset(y: appeared ? 0 : 14)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color(.systemBackground))
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("奶娃登岛啦！")
+            .navigationTitle("小组件与灵动岛")
             .navigationBarTitleDisplayMode(.large)
             .onAppear {
                 manager.refreshState()
                 textColor = Color(hex: colorHex)
                 withAnimation(.spring(response: 0.65, dampingFraction: 0.82)) { appeared = true }
-                withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { bob = true }
+                withAnimation(.easeInOut(duration: 1.7).repeatForever(autoreverses: true)) { breathe = true }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { manager.refreshState() }
             }
             .onTapGesture { editing = false }
             .onChange(of: photoItem) { _, item in
@@ -112,6 +117,7 @@ struct ContentView: View {
         )
     }
 
+    /// 切皮肤/模式只 update 进行中的活动，不重复启动。
     private func pushUpdate() {
         SharedStore.saveSettings(skinID: skinID, petName: petName, message: message, useCustomImage: useCustomImage)
         WidgetCenter.shared.reloadAllTimelines()
@@ -140,72 +146,269 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 区块
+    // MARK: - 分段选择
 
-    private var previewCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("开启后，奶娃会从灵动岛里探出头来陪着你。")
-                .font(.subheadline).foregroundStyle(.secondary)
-            ZStack {
-                RoundedRectangle(cornerRadius: 28).fill(Color(red: 0.97, green: 0.94, blue: 0.88))
-                HStack {
-                    Text("9:41").font(.headline).foregroundStyle(.black.opacity(0.75))
-                    Spacer()
-                    HStack(spacing: 8) {
-                        PetOrImageView(skinID: skinID, useCustomImage: useCustomImage, imageVersion: imageVersion)
-                            .frame(width: 34, height: 34)
-                            .offset(y: bob ? -2.5 : 2.5)
-                            .scaleEffect(manager.isOnIsland ? 1.08 : 1.0)
-                            .id("\(skinID)-\(useCustomImage)-\(imageVersion)")
-                            .transition(.scale(scale: 0.6).combined(with: .opacity))
-                        Spacer()
-                        Text(previewRightText)
-                            .font(.caption).foregroundStyle(Color(hex: colorHex)).lineLimit(1)
+    private var segmented: some View {
+        HStack(spacing: 4) {
+            segmentButton(title: "小组件", value: .widget)
+            segmentButton(title: "灵动岛", value: .island)
+        }
+        .padding(4)
+        .background(Color(.systemGray6), in: Capsule())
+    }
+
+    private func segmentButton(title: String, value: Tab) -> some View {
+        Button {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) { tab = value }
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .foregroundStyle(tab == value ? Color.white : Color.secondary)
+                .background {
+                    if tab == value {
+                        Capsule().fill(Color.black)
+                            .matchedGeometryEffect(id: "tabSelection", in: selectionNS)
                     }
-                    .padding(.horizontal, 12)
-                    .frame(width: manager.isOnIsland ? 248 : 230, height: 44)
-                    .background(Color.black, in: Capsule())
-                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
-                    .animation(.spring(response: 0.5, dampingFraction: 0.72), value: manager.isOnIsland)
-                    .animation(.spring(response: 0.45, dampingFraction: 0.75), value: skinID)
-                    Spacer()
-                    Image(systemName: "wifi").foregroundStyle(.black.opacity(0.75))
                 }
-                .padding(.horizontal, 18)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 灵动岛页（主布局，参照截图）
+
+    @ViewBuilder
+    private var islandTab: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("奶娃登岛啦！").font(.title2.bold())
+            Text("开启后，奶娃会从灵动岛里探出头来陪着你；没有灵动岛的 iPhone 和 iPad 会显示在锁屏上。")
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+        previewBar
+        skinGrid
+        actionButton
+        statusFootnote
+        Divider().padding(.top, 6)
+        Text("更多玩法").font(.headline).tracking(0.2)
+        modePicker
+        modeOptions
+        imageCard
+        customizeCard
+    }
+
+    private var previewBar: some View {
+        HStack(spacing: 10) {
+            Text("9:41").font(.subheadline.weight(.semibold)).foregroundStyle(.black.opacity(0.8))
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                previewPet
+                    .frame(width: 46, height: 42)
+                    .offset(y: breathe ? -2 : 2)
+                    .rotationEffect(.degrees(breathe ? -2.5 : 2.5))
+                    .animation(.easeInOut(duration: 1.7).repeatForever(autoreverses: true), value: breathe)
+                Spacer(minLength: 0)
+                Circle().fill(Color.white.opacity(0.16)).frame(width: 10, height: 10)
+                    .padding(.trailing, 16)
             }
-            .frame(height: 92)
+            .frame(minWidth: 160, maxWidth: 215)
+            .frame(height: 42)
+            .background(Color.black, in: Capsule())
+            .clipShape(Capsule())
+            .shadow(color: .black.opacity(0.16), radius: 8, y: 3)
+            .animation(.spring(response: 0.45, dampingFraction: 0.72), value: skinID)
+            .animation(.spring(response: 0.45, dampingFraction: 0.72), value: useCustomImage)
+            Spacer(minLength: 0)
             HStack(spacing: 6) {
-                Image(systemName: manager.isOnIsland ? "checkmark.circle.fill" : "moon.zzz.fill")
-                    .foregroundStyle(manager.isOnIsland ? .green : .secondary)
-                Text(manager.statusText).font(.subheadline)
+                Image(systemName: "wifi")
+                Image(systemName: "battery.100percent")
             }
-            if manager.isOnIsland, let start = manager.startedAt {
-                HStack(spacing: 6) {
-                    Image(systemName: "timer").foregroundStyle(.secondary)
-                    Text("已陪伴 ").font(.subheadline).foregroundStyle(.secondary)
-                    Text(start, style: .timer).font(.subheadline).monospacedDigit()
+            .font(.subheadline)
+            .foregroundStyle(.black.opacity(0.8))
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 84)
+        .background(Color(red: 0.97, green: 0.94, blue: 0.88), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var previewPet: some View {
+        if useCustomImage, let img = SharedStore.loadImage() {
+            Image(uiImage: img)
+                .resizable().scaledToFill()
+                .frame(width: 36, height: 36)
+                .clipShape(Circle())
+                .padding(.leading, 5)
+                .id("custom-\(imageVersion)")
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+        } else {
+            PetView(skinID: skinID)
+                .id("skin-\(skinID)")
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+        }
+    }
+
+    private var skinGrid: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("选择灵动岛皮肤").font(.headline).tracking(0.2)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14),
+                                GridItem(.flexible(), spacing: 14),
+                                GridItem(.flexible(), spacing: 14)], spacing: 16) {
+                ForEach(Array(PetSkins.displayOrder.enumerated()), id: \.element.id) { index, skin in
+                    skinTile(skin: skin, index: index)
                 }
             }
+        }
+    }
+
+    private func skinTile(skin: PetSkin, index: Int) -> some View {
+        let selected = skinID == skin.id && !useCustomImage
+        return Button {
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.62)) {
+                skinID = skin.id
+                useCustomImage = false
+            }
+            pushUpdate()
+        } label: {
+            VStack(spacing: 6) {
+                ZStack(alignment: .topTrailing) {
+                    PetView(skinID: skin.id)
+                        .aspectRatio(1, contentMode: .fit)
+                        .background(Color.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .offset(y: breathe ? -2.5 : 2.5)
+                        .rotationEffect(.degrees(breathe ? -1.1 : 1.1))
+                        .animation(.easeInOut(duration: 1.9).repeatForever(autoreverses: true)
+                            .delay(Double(index % 5) * 0.22), value: breathe)
+                    if selected {
+                        Circle().fill(Color.green)
+                            .frame(width: 14, height: 14)
+                            .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                            .padding(8)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .overlay {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .stroke(Color(red: 1.0, green: 0.72, blue: 0.10), lineWidth: 3)
+                            .matchedGeometryEffect(id: "skinSelection", in: selectionNS)
+                    }
+                }
+                .scaleEffect(selected ? 1.045 : 1.0)
+                .shadow(color: .black.opacity(selected ? 0.20 : 0.08),
+                        radius: selected ? 10 : 4, y: 4)
+                Text(skin.name).font(.caption).foregroundStyle(.primary)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var actionButton: some View {
+        Button {
+            editing = false
+            SharedStore.saveSettings(skinID: skinID, petName: petName, message: message, useCustomImage: useCustomImage)
+            WidgetCenter.shared.reloadAllTimelines()
+            Task {
+                if manager.isOnIsland {
+                    await manager.stop()
+                } else {
+                    await manager.start(state: makeState())
+                }
+            }
+        } label: {
+            Text(manager.isOnIsland ? "让奶娃下岛" : "让奶娃登岛")
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 17)
+                .background(manager.isOnIsland ? Color(.systemGray5) : Color.black, in: Capsule())
+                .foregroundStyle(manager.isOnIsland ? Color.primary : Color.white)
+                .shadow(color: .black.opacity(manager.isOnIsland ? 0.04 : 0.20), radius: 14, y: 6)
+                .animation(.spring(response: 0.45, dampingFraction: 0.75), value: manager.isOnIsland)
+        }
+        .disabled(manager.isBusy)
+        .opacity(manager.isBusy ? 0.6 : 1)
+    }
+
+    private var statusFootnote: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if manager.isOnIsland {
+                Text("🎉 奶娃已上岛！回到桌面或打开其他 App 就能看到它。")
+                if let start = manager.startedAt {
+                    HStack(spacing: 4) {
+                        Text("已陪伴").foregroundStyle(.secondary)
+                        Text(start, style: .timer).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                Text(manager.statusText == "还没上岛" ? "奶娃还没上岛，点上面的按钮让它登岛。" : manager.statusText)
+            }
+            Text("系统限制灵动岛后台最多保持 8-12 小时，消失后请进入奶娃 App 开启。电量和日期在上岛/同步时更新一次，不会后台实时刷新。")
+                .foregroundStyle(.secondary)
+        }
+        .font(.footnote)
+    }
+
+    // MARK: - 小组件页
+
+    @ViewBuilder
+    private var widgetTab: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("奶娃小组件").font(.title2.bold())
+            Text("把奶娃放到桌面和锁屏上，点按小组件就能打开 App。皮肤、名字和文案跟灵动岛共用同一套设置。")
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+        HStack(spacing: 16) {
+            PetOrImageView(skinID: skinID, useCustomImage: useCustomImage, imageVersion: imageVersion)
+                .frame(width: 84, height: 84)
+                .offset(y: breathe ? -2.5 : 2.5)
+                .rotationEffect(.degrees(breathe ? -1.5 : 1.5))
+                .animation(.easeInOut(duration: 1.9).repeatForever(autoreverses: true), value: breathe)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(petName.trimmingCharacters(in: .whitespaces).isEmpty ? "奶娃" : petName)
+                    .font(.headline).lineLimit(1)
+                Text(message.trimmingCharacters(in: .whitespaces).isEmpty ? "陪你一会儿" : message)
+                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text("当前皮肤：\(useCustomImage ? "自定义图片" : PetSkins.skin(skinID).name)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.primary.opacity(0.05), lineWidth: 1))
+        .background(Color(red: 0.99, green: 0.95, blue: 0.85), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+        VStack(alignment: .leading, spacing: 10) {
+            Text("怎么添加").font(.headline)
+            widgetStep(icon: "hand.tap.fill", text: "桌面：长按桌面空白处 → 左上角 + → 搜「奶娃上岛」→ 选小号或中号添加")
+            widgetStep(icon: "lock.fill", text: "锁屏：长按锁屏 → 自定义 → 添加小组件 → 搜「奶娃上岛」")
+            widgetStep(icon: "arrow.triangle.2.circlepath", text: "换了皮肤、名字或文案后，小组件会自动同步；没更新就点下面按钮")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.systemGray6), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+        Button {
+            pushUpdate()
+        } label: {
+            Text("同步到小组件")
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 15)
+                .background(Color.black, in: Capsule())
+                .foregroundStyle(Color.white)
+        }
+        Text("小组件显示的是上次同步的皮肤和文案，不会后台自己换装。")
+            .font(.footnote).foregroundStyle(.secondary)
     }
 
-    private var previewRightText: String {
-        switch mode {
-        case .battery:
-            let b = ActivityManager.currentBattery()
-            return b >= 0 ? "\(b)%" : "电量"
-        case .date:
-            let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日 EEE"
-            return f.string(from: Date())
-        case .countdown, .pomodoro:
-            return mode.rawValue
-        default:
-            return message.isEmpty ? "陪你一会儿" : message
+    private func widgetStep(icon: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(.orange).frame(width: 22)
+            Text(text).font(.subheadline)
         }
     }
+
+    // MARK: - 次级功能（模式/自定义图片/自定义文案）
 
     private var modePicker: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -224,11 +427,10 @@ struct ContentView: View {
                         .padding(.vertical, 12)
                         .background {
                             if mode == m {
-                                RoundedRectangle(cornerRadius: 14)
-                                    .fill(Color.primary)
+                                RoundedRectangle(cornerRadius: 14).fill(Color.primary)
                                     .matchedGeometryEffect(id: "modeSelection", in: selectionNS)
                             } else {
-                                RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemGroupedBackground))
+                                RoundedRectangle(cornerRadius: 14).fill(Color(.systemGray6))
                             }
                         }
                         .foregroundStyle(mode == m ? Color(.systemBackground) : Color.primary)
@@ -252,8 +454,7 @@ struct ContentView: View {
                     .onChange(of: countdownTarget) { _, _ in pushUpdate() }
             }
             .padding(16)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.primary.opacity(0.05), lineWidth: 1))
+            .background(Color(.systemGray6), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         case .pomodoro:
             HStack {
                 Text("专注时长")
@@ -264,8 +465,7 @@ struct ContentView: View {
                 .onChange(of: pomodoroMinutes) { _, _ in pushUpdate() }
             }
             .padding(16)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.primary.opacity(0.05), lineWidth: 1))
+            .background(Color(.systemGray6), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         case .water:
             presetRow(["记得喝水 💧", "喝口水休息一下", "今日饮水打卡"])
         case .todo:
@@ -281,53 +481,8 @@ struct ContentView: View {
                 Button(p) { message = p; pushUpdate() }
                     .font(.caption)
                     .padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                    .background(Color(.systemGray6), in: Capsule())
                     .foregroundStyle(.primary)
-            }
-        }
-    }
-
-    private var skinGrid: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("选择灵动岛皮肤").font(.headline).tracking(0.2)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 14)], spacing: 14) {
-                ForEach(PetSkins.all) { skin in
-                    Button {
-                        withAnimation(.spring(response: 0.45, dampingFraction: 0.68)) {
-                            skinID = skin.id
-                            useCustomImage = false
-                        }
-                        pushUpdate()
-                    } label: {
-                        VStack(spacing: 6) {
-                            ZStack(alignment: .topTrailing) {
-                                RoundedRectangle(cornerRadius: 18).fill(Color.black)
-                                    .frame(width: 84, height: 84)
-                                PetView(skinID: skin.id).frame(width: 68, height: 68)
-                                    .frame(width: 84, height: 84)
-                                if skinID == skin.id && !useCustomImage {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.green)
-                                        .background(Circle().fill(.white))
-                                        .padding(5)
-                                        .transition(.scale.combined(with: .opacity))
-                                }
-                            }
-                            .overlay {
-                                if skinID == skin.id && !useCustomImage {
-                                    RoundedRectangle(cornerRadius: 18)
-                                        .stroke(Color.orange, lineWidth: 3)
-                                        .matchedGeometryEffect(id: "skinSelection", in: selectionNS)
-                                }
-                            }
-                            .scaleEffect(skinID == skin.id && !useCustomImage ? 1.05 : 1.0)
-                            .shadow(color: .black.opacity(skinID == skin.id && !useCustomImage ? 0.16 : 0.05),
-                                    radius: skinID == skin.id && !useCustomImage ? 10 : 4, y: 4)
-                            Text(skin.name).font(.caption).foregroundStyle(.primary)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
             }
         }
     }
@@ -359,8 +514,7 @@ struct ContentView: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.primary.opacity(0.05), lineWidth: 1))
+        .background(Color(.systemGray6), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private var customizeCard: some View {
@@ -398,36 +552,7 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.primary.opacity(0.05), lineWidth: 1))
-    }
-
-    private var actionButton: some View {
-        Button {
-            editing = false
-            SharedStore.saveSettings(skinID: skinID, petName: petName, message: message, useCustomImage: useCustomImage)
-            WidgetCenter.shared.reloadAllTimelines()
-            Task {
-                if manager.isOnIsland {
-                    await manager.stop()
-                } else {
-                    await manager.start(state: makeState())
-                }
-            }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: manager.isOnIsland ? "moon.zzz.fill" : "arrow.up.circle.fill")
-                Text(manager.isOnIsland ? "让奶娃下岛" : "奶娃登岛！")
-                    .contentTransition(.opacity)
-            }
-            .font(.headline)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 17)
-            .background(manager.isOnIsland ? Color(.systemGray5) : Color.primary, in: Capsule())
-            .foregroundStyle(manager.isOnIsland ? Color.primary : Color(.systemBackground))
-            .shadow(color: .black.opacity(manager.isOnIsland ? 0.04 : 0.20), radius: 14, y: 6)
-            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: manager.isOnIsland)
-        }
+        .background(Color(.systemGray6), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 
